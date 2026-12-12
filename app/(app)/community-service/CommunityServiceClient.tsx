@@ -16,6 +16,8 @@ import {
 import { todayIso } from "@/lib/meetings";
 import { isNewMember } from "@/lib/newMembers";
 import { IncludeNewMembersToggle, NewMemberBadge } from "@/components/NewMembers";
+import { confirmDelete } from "@/lib/confirmDelete";
+import { showError } from "@/lib/feedback";
 
 type MemberWithService = Member & {
   serviceHours: ServiceHourEntry[];
@@ -90,6 +92,64 @@ export function CommunityServiceClient({
   // and everyone ticked gets the same entry in one save. Members logging
   // their own hours still just see themselves in "Who".
   const [groupIds, setGroupIds] = useState<Set<string>>(new Set());
+  // Set while the form is editing an existing group event (Dec 2026)
+  // instead of logging a new one — see app/api/community-service/groups.
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null);
+
+  function closeLogForm() {
+    setShowLogForm(false);
+    setEditingGroupId(null);
+    setGroupIds(new Set());
+    setLogForm(emptyLogForm(logForm.memberId));
+    setLogError(null);
+  }
+
+  // Every group event, rebuilt from the members' own entries: one row
+  // per groupId, with the shared details from any of its entries.
+  const groupEvents = [
+    ...members
+      .flatMap((m) => m.serviceHours.filter((e) => e.groupId).map((e) => ({ entry: e, member: m })))
+      .reduce((map, { entry, member }) => {
+        const g = map.get(entry.groupId!) ?? { id: entry.groupId!, entry, members: [] as MemberWithService[] };
+        g.members.push(member);
+        return map.set(entry.groupId!, g);
+      }, new Map<string, { id: string; entry: ServiceHourEntry; members: MemberWithService[] }>())
+      .values(),
+  ].sort((a, b) => b.entry.date.localeCompare(a.entry.date));
+
+  function startEditGroup(group: { id: string; entry: ServiceHourEntry; members: MemberWithService[] }) {
+    setEditingGroupId(group.id);
+    setGroupIds(new Set(group.members.map((m) => m.id)));
+    setLogForm({
+      memberId: logForm.memberId,
+      date: group.entry.date,
+      event: group.entry.event,
+      description: group.entry.description ?? "",
+      hours: String(group.entry.hours),
+      category: group.entry.category as ServiceCategory,
+      volunteerContact: group.entry.volunteerContact ?? "",
+    });
+    setLogError(null);
+    setShowLogForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function handleDeleteGroup(group: { id: string; entry: ServiceHourEntry; members: MemberWithService[] }) {
+    if (!(await confirmDelete(`Remove "${group.entry.event}" for all ${group.members.length} members?`))) return;
+    setDeletingGroupId(group.id);
+    const res = await fetch(`/api/community-service/groups/${group.id}`, { method: "DELETE" });
+    setDeletingGroupId(null);
+    if (!res.ok) {
+      showError(await parseError(res));
+      return;
+    }
+    setMembers((prev) =>
+      prev.map((m) => ({ ...m, serviceHours: m.serviceHours.filter((e) => e.groupId !== group.id) }))
+    );
+    if (editingGroupId === group.id) closeLogForm();
+  }
+
   function toggleGroupMember(id: string) {
     setGroupIds((prev) => {
       const next = new Set(prev);
@@ -147,19 +207,22 @@ export function CommunityServiceClient({
     setLogging(true);
     setLogError(null);
 
-    const res = await fetch("/api/community-service/entries", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...(canManageAll ? { memberIds: [...groupIds] } : { memberId: logForm.memberId }),
-        date: logForm.date,
-        event: logForm.event.trim(),
-        description: logForm.description.trim(),
-        hours,
-        category: logForm.category,
-        volunteerContact: logForm.volunteerContact.trim(),
-      }),
-    });
+    const res = await fetch(
+      editingGroupId ? `/api/community-service/groups/${editingGroupId}` : "/api/community-service/entries",
+      {
+        method: editingGroupId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(canManageAll ? { memberIds: [...groupIds] } : { memberId: logForm.memberId }),
+          date: logForm.date,
+          event: logForm.event.trim(),
+          description: logForm.description.trim(),
+          hours,
+          category: logForm.category,
+          volunteerContact: logForm.volunteerContact.trim(),
+        }),
+      }
+    );
 
     setLogging(false);
     if (!res.ok) {
@@ -169,15 +232,17 @@ export function CommunityServiceClient({
 
     const data: ServiceHourEntry | ServiceHourEntry[] = await res.json();
     const created = Array.isArray(data) ? data : [data];
+    // An edit returns the group's full, current set of entries — drop the
+    // old ones first so removed members lose theirs and nobody's doubled.
+    const replacing = editingGroupId;
     setMembers((prev) =>
       prev.map((m) => {
+        const kept = replacing ? m.serviceHours.filter((e) => e.groupId !== replacing) : m.serviceHours;
         const mine = created.filter((entry) => entry.memberId === m.id);
-        return mine.length > 0 ? { ...m, serviceHours: [...m.serviceHours, ...mine] } : m;
+        return replacing || mine.length > 0 ? { ...m, serviceHours: [...kept, ...mine] } : m;
       })
     );
-    setLogForm(emptyLogForm(logForm.memberId));
-    setGroupIds(new Set());
-    setShowLogForm(false);
+    closeLogForm();
   }
 
   return (
@@ -203,8 +268,11 @@ export function CommunityServiceClient({
         <div className="flex flex-col justify-center gap-2 rounded-lg border border-stone-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-end">
           <button
             onClick={() => {
-              setShowLogForm((prev) => !prev);
-              setLogError(null);
+              if (showLogForm) closeLogForm();
+              else {
+                setShowLogForm(true);
+                setLogError(null);
+              }
             }}
             className="rounded-md bg-burgundy-600 px-3 py-1.5 text-center text-sm font-medium text-white hover:bg-burgundy-700"
           >
@@ -234,6 +302,12 @@ export function CommunityServiceClient({
           onSubmit={handleLogHours}
           className="mt-4 grid grid-cols-1 gap-4 rounded-lg border border-stone-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4"
         >
+          {editingGroupId && (
+            <p className="text-sm font-medium text-stone-700 sm:col-span-2 lg:col-span-4">
+              Editing a group event. Changes apply to everyone ticked below; unticking someone removes
+              this event from their hours.
+            </p>
+          )}
           {canManageAll ? (
             <fieldset aria-label="Who" className="sm:col-span-2 lg:col-span-4">
               <div className="flex flex-wrap items-center gap-3">
@@ -378,12 +452,69 @@ export function CommunityServiceClient({
             >
               {logging
                 ? "Saving..."
-                : canManageAll && groupIds.size > 1
+                : editingGroupId
+                  ? `Save changes for ${groupIds.size} member${groupIds.size === 1 ? "" : "s"}`
+                  : canManageAll && groupIds.size > 1
                   ? `Add entry for ${groupIds.size} members`
                   : "Add entry"}
             </button>
           </div>
         </form>
+      )}
+
+      {canManageAll && groupEvents.length > 0 && (
+        <div className="mt-6 overflow-x-auto rounded-lg border border-stone-200 bg-white">
+          <p className="border-b border-stone-200 px-4 py-2.5 text-sm font-semibold text-stone-700">
+            Group Events
+            <span className="ml-2 font-normal text-stone-400">logged for several members at once</span>
+          </p>
+          <table className="min-w-full divide-y divide-stone-200 text-sm">
+            <thead className="bg-stone-50">
+              <tr>
+                {["Date", "Event", "Hours", "Category", "Members", ""].map((h) => (
+                  <th key={h} className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {groupEvents.map((group) => (
+                <tr key={group.id}>
+                  <td className="whitespace-nowrap px-4 py-2 text-stone-600">{group.entry.date}</td>
+                  <td className="px-4 py-2 font-medium text-stone-900">{group.entry.event}</td>
+                  <td className="px-4 py-2 text-stone-700">{group.entry.hours}</td>
+                  <td className="px-4 py-2 text-stone-600">
+                    {SERVICE_CATEGORY_LABELS[group.entry.category as ServiceCategory] ?? group.entry.category}
+                  </td>
+                  <td
+                    className="px-4 py-2 text-stone-600"
+                    title={group.members.map((m) => m.name).join(", ")}
+                  >
+                    {group.members.length}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => startEditGroup(group)}
+                      className="text-sm font-medium text-burgundy-600 hover:text-burgundy-800"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteGroup(group)}
+                      disabled={deletingGroupId === group.id}
+                      className="ml-3 text-sm font-medium text-stone-500 hover:text-red-700 disabled:opacity-50"
+                    >
+                      {deletingGroupId === group.id ? "Removing..." : "Delete"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       <SearchFilter value={search} onChange={setSearch} shown={visibleTotals.length} total={withTotals.length} />

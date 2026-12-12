@@ -527,8 +527,17 @@ model ServiceHourEntry {
   category         String  @default("GENERAL") // see lib/communityService.ts SERVICE_CATEGORIES
   volunteerContact String?
 
+  // Dec 2026 — set on every entry from one group event (several members
+  // ticked on Log Hours, each getting an identical entry) so the event
+  // can be edited, re-attended or removed as one from the Community
+  // Service page (app/api/community-service/groups/[groupId]). Null for
+  // entries logged one at a time.
+  groupId String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([groupId])
 }
 
 // A member placed on Community Service Make-Up status (Chapter Standing
