@@ -4,7 +4,14 @@ import { showError } from "@/lib/feedback";
 
 import { useMemo, useState } from "react";
 import type { EventReport, Member } from "@/app/generated/prisma/client";
-import { EVENT_REPORT_STANDARDS, findStandardOption, standardLabel } from "@/lib/eventReports";
+import {
+  EVENT_REPORT_STANDARDS,
+  findStandardOption,
+  NOT_A_STANDARD,
+  NOT_A_STANDARD_HINT,
+  NOT_A_STANDARD_LABEL,
+  standardLabel,
+} from "@/lib/eventReports";
 import { parseRoles } from "@/lib/roster";
 import { SignaturePad } from "@/components/SignaturePad";
 import { confirmDelete } from "@/lib/confirmDelete";
@@ -309,9 +316,15 @@ export function EventReportsClient({
                   ))}
                 </optgroup>
               ))}
+              <optgroup label="Other">
+                <option value={NOT_A_STANDARD}>{NOT_A_STANDARD_LABEL}</option>
+              </optgroup>
             </select>
             {selectedStandard && (
               <p className="mt-1 text-xs text-stone-500">{selectedStandard.signerHint}</p>
+            )}
+            {form.standardSection === NOT_A_STANDARD && (
+              <p className="mt-1 text-xs text-stone-500">{NOT_A_STANDARD_HINT}</p>
             )}
           </div>
 

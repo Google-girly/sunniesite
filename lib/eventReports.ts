@@ -155,17 +155,29 @@ export const EVENT_REPORT_STANDARDS: EventReportStandardOption[] = [
   },
 ];
 
+// Dec 2026 — "add another option just in case the event isn't a
+// chapter standards." Stored as standardSection = "OTHER"; it matches no
+// Chapter Standards code, so it never counts toward any credit on the
+// Standards & Forms checklist, and the exported form says N/A.
+export const NOT_A_STANDARD = "OTHER";
+export const NOT_A_STANDARD_LABEL = "N/A — Not a Chapter Standards event";
+export const NOT_A_STANDARD_HINT =
+  "Doesn't count toward any Chapter Standards credit. Signed by whoever ran or presented the event.";
+
 export function findStandardOption(value: string): EventReportStandardOption | undefined {
   return EVENT_REPORT_STANDARDS.find((s) => s.value === value);
 }
 
+// Whether `value` is a valid choice for the form's "Standard Being
+// Fulfilled" field — a real credit or the not-a-standard option.
 export function isEventReportStandard(value: string): boolean {
-  return EVENT_REPORT_STANDARDS.some((s) => s.value === value);
+  return value === NOT_A_STANDARD || EVENT_REPORT_STANDARDS.some((s) => s.value === value);
 }
 
 // "C.1 — Annual Chapter Event" — the exact "section and sub-section"
 // plus title, for both the dropdown label and the printed form field.
 export function standardLabel(value: string): string {
+  if (value === NOT_A_STANDARD) return NOT_A_STANDARD_LABEL;
   const option = findStandardOption(value);
   return option ? `${option.value} — ${option.title}` : value;
 }
@@ -217,7 +229,9 @@ export function parseEventReportInput(body: unknown): { data: EventReportInput }
 
   const standardSection = typeof b.standardSection === "string" ? b.standardSection.trim() : "";
   if (!isEventReportStandard(standardSection)) {
-    return { error: "Select which Chapter Standards credit this event report is for." };
+    return {
+      error: "Select which Chapter Standards credit this event report is for, or \"Not a Chapter Standards event.\"",
+    };
   }
   const eventName = typeof b.eventName === "string" ? b.eventName.trim() : "";
   if (!eventName) {
