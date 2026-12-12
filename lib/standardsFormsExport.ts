@@ -16,6 +16,15 @@ import type {
 import { patchCell, patchCells, readEntry, resolveSheetPath, forceFullCalcOnLoad } from "@/lib/xlsxPatch";
 import { addClonedSheet, initialWorkbookState, removeSheet } from "@/lib/xlsxSheetClone";
 import { signStandardsSheets, type ExportSigner } from "@/lib/xlsxSignatures";
+import { isMemberStatus, MEMBER_STATUS_LABELS } from "@/lib/roster";
+
+// "ACTIVE" -> "Active", as the official sheets write it. GENERAL's long
+// app-only label isn't used on a Standards form, so it stays as stored.
+function statusLabel(status: string | null): string | null {
+  if (!status) return status;
+  if (status === "ACTIVE_SPECIAL_CIRCUMSTANCE") return "Active - Special Circumstance";
+  return isMemberStatus(status) && status !== "GENERAL" ? MEMBER_STATUS_LABELS[status] : status;
+}
 
 const TEMPLATE_PATH = path.join(process.cwd(), "lib/templates/standards-forms-template.xlsx");
 const CHAPTER = "Chapter: Theta";
@@ -45,6 +54,43 @@ export function isStandardsExportSection(value: string): value is StandardsExpor
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+// GPAs keep three decimals, matching how the official B1/B3 sheets are
+// filled in (e.g. 3.197) — round2 turned that into 3.2.
+function roundGpa(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+// The template's GPA cells use the built-in "0.00" format, so Excel
+// would still show 3.20 for 3.197. Adds a "0.000" twin of a cell style
+// to styles.xml and returns its index, for the GPA cells to use.
+const GPA_NUM_FMT_ID = 164; // first id free for custom formats
+const GPA_BASE_STYLE = 43; // the template's B1/B3 GPA cell style ("0.00", bordered)
+async function addThreeDecimalStyle(zip: JSZip, baseStyleId: number): Promise<number> {
+  let styles = await readEntry(zip, "xl/styles.xml");
+  if (!styles.includes(`numFmtId="${GPA_NUM_FMT_ID}"`)) {
+    const fmt = `<numFmt numFmtId="${GPA_NUM_FMT_ID}" formatCode="0.000"/>`;
+    styles = /<numFmts\b/.test(styles)
+      ? styles.replace(/<numFmts count="(\d+)">/, (_m, n: string) => `<numFmts count="${Number(n) + 1}">${fmt}`)
+      : styles.replace("<fonts", `<numFmts count="1">${fmt}</numFmts><fonts`);
+  }
+  const xfsMatch = /<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/.exec(styles);
+  if (!xfsMatch) return baseStyleId;
+  const xfs = [...xfsMatch[2].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)].map((m) => m[0]);
+  const base = xfs[baseStyleId];
+  if (!base) return baseStyleId;
+  const clone = base
+    .replace(/numFmtId="\d+"/, `numFmtId="${GPA_NUM_FMT_ID}"`)
+    .replace(/<xf\b(?![^>]*applyNumberFormat)/, '<xf applyNumberFormat="1"');
+  const newId = xfs.length;
+  styles = styles.replace(xfsMatch[0], `<cellXfs count="${newId + 1}">${xfsMatch[2]}${clone}</cellXfs>`);
+  zip.file("xl/styles.xml", styles);
+  return newId;
+}
+
+function setCellStyle(xml: string, ref: string, styleId: number): string {
+  return xml.replace(new RegExp(`(<c r="${ref}")(?: s="\\d+")?`), `$1 s="${styleId}"`);
 }
 
 interface GpaRecordWithMember extends GpaRecord {
@@ -98,14 +144,19 @@ export async function buildStandardsFormsWorkbook(data: StandardsFormsData): Pro
       { ref: "A10", value: CHAPTER },
       { ref: "D10", value: `Term: ${data.term}` },
     ]);
+    const gpaStyle = await addThreeDecimalStyle(zip, GPA_BASE_STYLE);
+    for (let row = 16; row < 16 + TABLE_ROWS; row++) {
+      xml = setCellStyle(xml, `D${row}`, gpaStyle);
+      xml = setCellStyle(xml, `E${row}`, gpaStyle);
+    }
     data.gpaRecords.slice(0, TABLE_ROWS).forEach((record, i) => {
       const row = 16 + i;
       xml = patchCells(xml, [
         { ref: `A${row}`, value: record.member.crossingNumber ?? i + 1 },
         { ref: `B${row}`, value: record.member.name },
-        { ref: `C${row}`, value: record.status },
-        { ref: `D${row}`, value: record.termGpa != null ? round2(record.termGpa) : null },
-        { ref: `E${row}`, value: record.cumGpa != null ? round2(record.cumGpa) : null },
+        { ref: `C${row}`, value: statusLabel(record.status) },
+        { ref: `D${row}`, value: record.termGpa != null ? roundGpa(record.termGpa) : null },
+        { ref: `E${row}`, value: record.cumGpa != null ? roundGpa(record.cumGpa) : null },
         { ref: `F${row}`, value: record.major },
       ]);
     });
@@ -140,13 +191,15 @@ export async function buildStandardsFormsWorkbook(data: StandardsFormsData): Pro
       { ref: "A10", value: CHAPTER },
       { ref: "D10", value: `Year: ${data.year}` },
     ]);
+    const gpaStyle = await addThreeDecimalStyle(zip, GPA_BASE_STYLE);
+    for (let row = 16; row < 16 + TABLE_ROWS; row++) xml = setCellStyle(xml, `D${row}`, gpaStyle);
     data.alphaOrderRecords.slice(0, TABLE_ROWS).forEach((record, i) => {
       const row = 16 + i;
       xml = patchCells(xml, [
         { ref: `A${row}`, value: record.term },
         { ref: `B${row}`, value: record.member.crossingNumber ?? i + 1 },
         { ref: `C${row}`, value: record.member.name },
-        { ref: `D${row}`, value: round2(record.cumGpa) },
+        { ref: `D${row}`, value: roundGpa(record.cumGpa) },
         { ref: `E${row}`, value: record.major },
       ]);
     });
