@@ -70,6 +70,60 @@ function GpaSection({ members, initial, term }: { members: Member[]; initial: Gp
     setMajor("");
   }
 
+  // Dec 2026 — "I should be able to edit B1 after a person has been
+  // submitted." One row at a time switches to inputs in place; saves
+  // through the existing PATCH /api/standards/gpa/[id].
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [edit, setEdit] = useState({ term: "", status: "", termGpa: "", cumGpa: "", major: "" });
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+
+  function startEdit(r: GpaRecordWithMember) {
+    setEditingId(r.id);
+    setEdit({
+      term: r.term,
+      status: r.status ?? "",
+      termGpa: r.termGpa != null ? String(r.termGpa) : "",
+      cumGpa: r.cumGpa != null ? String(r.cumGpa) : "",
+      major: r.major ?? "",
+    });
+    setEditError(null);
+  }
+
+  async function handleSaveEdit(id: string) {
+    if (!edit.term.trim()) {
+      setEditError("Term is required.");
+      return;
+    }
+    const termGpa = edit.termGpa.trim() ? parseFloat(edit.termGpa) : null;
+    const cumGpa = edit.cumGpa.trim() ? parseFloat(edit.cumGpa) : null;
+    if ((termGpa !== null && !Number.isFinite(termGpa)) || (cumGpa !== null && !Number.isFinite(cumGpa))) {
+      setEditError("GPA values must be numbers.");
+      return;
+    }
+    setEditSaving(true);
+    setEditError(null);
+    const res = await fetch(`/api/standards/gpa/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        term: edit.term.trim(),
+        status: edit.status,
+        termGpa,
+        cumGpa,
+        major: edit.major,
+      }),
+    });
+    setEditSaving(false);
+    if (!res.ok) {
+      setEditError(await parseError(res));
+      return;
+    }
+    const updated = await res.json();
+    setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, ...updated, member: r.member } : r)));
+    setEditingId(null);
+  }
+
   async function handleDelete(id: string) {
     if (!await confirmDelete("Remove this GPA record?")) return;
     const res = await fetch(`/api/standards/gpa/${id}`, { method: "DELETE" });
@@ -157,26 +211,76 @@ function GpaSection({ members, initial, term }: { members: Member[]; initial: Gp
                 </td>
               </tr>
             )}
-            {records.map((r) => (
-              <tr key={r.id}>
-                <td className={td}>{r.term}</td>
-                <td className={td}>{r.member.name}</td>
-                <td className={td}>
-                  {r.status ? MEMBER_STATUS_LABELS[r.status as MemberStatus] ?? r.status : "—"}
-                </td>
-                <td className={td}>{r.termGpa ?? "—"}</td>
-                <td className={td}>{r.cumGpa ?? "—"}</td>
-                <td className={td}>{r.major || "—"}</td>
-                <td className={`${td} text-right`}>
-                  <button
-                    onClick={() => handleDelete(r.id)}
-                    className="text-xs font-medium text-stone-400 hover:text-red-600"
-                  >
-                    Remove
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {records.map((r) =>
+              editingId === r.id ? (
+                <tr key={r.id} className="bg-stone-50">
+                  <td className={td}>
+                    <input aria-label="Term" value={edit.term} onChange={(e) => setEdit({ ...edit, term: e.target.value })} className={inputClass} />
+                  </td>
+                  <td className={td}>{r.member.name}</td>
+                  <td className={td}>
+                    <select aria-label="Status" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })} className={inputClass}>
+                      <option value="">— Select —</option>
+                      {MEMBER_STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {MEMBER_STATUS_LABELS[s]}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className={td}>
+                    <input aria-label="Term GPA" type="number" step="0.01" value={edit.termGpa} onChange={(e) => setEdit({ ...edit, termGpa: e.target.value })} className={inputClass} />
+                  </td>
+                  <td className={td}>
+                    <input aria-label="Cum GPA" type="number" step="0.01" value={edit.cumGpa} onChange={(e) => setEdit({ ...edit, cumGpa: e.target.value })} className={inputClass} />
+                  </td>
+                  <td className={td}>
+                    <input aria-label="Major" value={edit.major} onChange={(e) => setEdit({ ...edit, major: e.target.value })} className={inputClass} />
+                  </td>
+                  <td className={`${td} whitespace-nowrap text-right`}>
+                    <button
+                      onClick={() => handleSaveEdit(r.id)}
+                      disabled={editSaving}
+                      className="text-xs font-medium text-burgundy-600 hover:text-burgundy-800 disabled:opacity-50"
+                    >
+                      {editSaving ? "Saving..." : "Save"}
+                    </button>
+                    <button
+                      onClick={() => setEditingId(null)}
+                      className="ml-3 text-xs font-medium text-stone-500 hover:text-stone-700"
+                    >
+                      Cancel
+                    </button>
+                    {editError && <p className="mt-1 text-xs text-red-600">{editError}</p>}
+                  </td>
+                </tr>
+              ) : (
+                <tr key={r.id}>
+                  <td className={td}>{r.term}</td>
+                  <td className={td}>{r.member.name}</td>
+                  <td className={td}>
+                    {r.status ? MEMBER_STATUS_LABELS[r.status as MemberStatus] ?? r.status : "—"}
+                  </td>
+                  <td className={td}>{r.termGpa ?? "—"}</td>
+                  <td className={td}>{r.cumGpa ?? "—"}</td>
+                  <td className={td}>{r.major || "—"}</td>
+                  <td className={`${td} whitespace-nowrap text-right`}>
+                    <button
+                      onClick={() => startEdit(r)}
+                      className="text-xs font-medium text-burgundy-600 hover:text-burgundy-800"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => handleDelete(r.id)}
+                      className="ml-3 text-xs font-medium text-stone-400 hover:text-red-600"
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              )
+            )}
           </tbody>
         </table>
       </div>
