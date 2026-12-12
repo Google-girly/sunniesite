@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import JSZip from "jszip";
 import type { MakeUpProject, Member, ServiceHourEntry } from "@/app/generated/prisma/client";
 import { calculateServiceTotals, categorizedEventText, currentTerm } from "@/lib/communityService";
-import { parseRoles } from "@/lib/roster";
+import { byScrollNumber, parseRoles } from "@/lib/roster";
 import {
   type CellEdit,
   patchCell,
@@ -102,18 +102,6 @@ function forceCellStyle(xml: string, ref: string, styleId: string): string {
   const cellRe = new RegExp(`(<c r="${ref}")( s="\\d+")?`);
   if (!cellRe.test(xml)) return xml;
   return xml.replace(cellRe, `$1 s="${styleId}"`);
-}
-
-// Chapter Standards §C.3: "Hours must be organized by scroll number, not
-// by event." Members go in scroll (line) number order everywhere this
-// module exports; anyone without a number goes last, by name.
-function byScrollNumber(
-  a: { crossingNumber: number | null; name: string },
-  b: { crossingNumber: number | null; name: string }
-): number {
-  const an = a.crossingNumber ?? Number.POSITIVE_INFINITY;
-  const bn = b.crossingNumber ?? Number.POSITIVE_INFINITY;
-  return an !== bn ? an - bn : a.name.localeCompare(b.name);
 }
 
 // Builds one workbook with the real "Community Service Hours" template's

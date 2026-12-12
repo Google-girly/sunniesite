@@ -63,3 +63,16 @@ export function findRoleHolderNames(
   const names = members.filter((m) => parseRoles(m.role).includes(role)).map((m) => m.name);
   return names.length > 0 ? names.join(" / ") : null;
 }
+
+// Chapter Standards §C.3: "Hours must be organized by scroll number, not
+// by event." Exported Community Service and Study Hours sheets list
+// members in scroll (line) number order; anyone without a number goes
+// last, by name.
+export function byScrollNumber(
+  a: { crossingNumber: number | null; name: string },
+  b: { crossingNumber: number | null; name: string }
+): number {
+  const an = a.crossingNumber ?? Number.POSITIVE_INFINITY;
+  const bn = b.crossingNumber ?? Number.POSITIVE_INFINITY;
+  return an !== bn ? an - bn : a.name.localeCompare(b.name);
+}

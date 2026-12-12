@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import JSZip from "jszip";
+import { byScrollNumber } from "@/lib/roster";
 import type { Member, StudyHourEntry } from "@/app/generated/prisma/client";
 import { calculateWeeklyCompletion, currentTermLabel } from "@/lib/studyHours";
 import {
@@ -64,7 +65,7 @@ export async function buildStudyHoursWorkbook(
   const baseXml = await readEntry(zip, sheetPath);
 
   const state = initialWorkbookState(["Library Hours"], 2, 2);
-  const sorted = [...members].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = [...members].sort(byScrollNumber);
 
   for (const member of sorted) {
     const entries = [...member.studyHours].sort((a, b) => a.date.localeCompare(b.date));
@@ -147,7 +148,7 @@ async function fillWeeklyCompletionSheet(
     { ref: "C10", value: `Term: ${term}` },
   ]);
 
-  const sorted = [...members].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = [...members].sort(byScrollNumber);
   sorted.slice(0, REPORT_TABLE_ROWS).forEach((member, i) => {
     const row = 16 + i;
     const completion = calculateWeeklyCompletion(member.studyHours, termStart, termEnd);
