@@ -178,7 +178,7 @@ export async function resolveSheetPath(zip: JSZip, sheetName: string): Promise<s
   const escapedName = escapeXmlText(sheetName).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const tagMatch = new RegExp(`<sheet\\b[^>]*name="${escapedName}"[^>]*/>`).exec(workbookXml);
   if (!tagMatch) throw new Error(`Template is missing a "${sheetName}" sheet.`);
-  const relId = /r:id="(rId\d+)"/.exec(tagMatch[0])?.[1];
+  const relId = /r:id="(rId\w+)"/.exec(tagMatch[0])?.[1];
   if (!relId) throw new Error(`Template's "${sheetName}" sheet has no relationship id.`);
 
   const relsXml = await readEntry(zip, "xl/_rels/workbook.xml.rels");

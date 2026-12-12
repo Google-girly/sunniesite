@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildFullBudgetWorkbook, fullBudgetExportFilename } from "@/lib/budgetExport";
+import { loadExportSigner } from "@/lib/exportSigner";
+import { getCurrentMember } from "@/lib/session";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -29,7 +31,11 @@ export async function GET(_request: Request, { params }: RouteParams) {
     );
   }
 
-  const bytes = await buildFullBudgetWorkbook(budget, { tentative, final });
+  const bytes = await buildFullBudgetWorkbook(
+    budget,
+    { tentative, final },
+    await loadExportSigner(await getCurrentMember())
+  );
   const file = new Uint8Array(bytes.length);
   file.set(bytes);
 

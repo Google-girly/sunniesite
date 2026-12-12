@@ -15,6 +15,7 @@ import type {
 } from "@/app/generated/prisma/client";
 import { patchCell, patchCells, readEntry, resolveSheetPath, forceFullCalcOnLoad } from "@/lib/xlsxPatch";
 import { addClonedSheet, initialWorkbookState, removeSheet } from "@/lib/xlsxSheetClone";
+import { signStandardsSheets, type ExportSigner } from "@/lib/xlsxSignatures";
 
 const TEMPLATE_PATH = path.join(process.cwd(), "lib/templates/standards-forms-template.xlsx");
 const CHAPTER = "Chapter: Theta";
@@ -70,6 +71,8 @@ interface ProfessionalDevelopmentEventWithAttendees extends ProfessionalDevelopm
 }
 
 export interface StandardsFormsData {
+  /** The exporting officer's saved signature — signs the sheets her position is responsible for. */
+  signer?: ExportSigner | null;
   term: string; // e.g. "Fall 2026" — used for B1/B2/B3(year)/B4-ish sections
   year: number; // calendar year — used for D9/D10/D11
   gpaRecords: GpaRecordWithMember[];
@@ -191,7 +194,7 @@ export async function buildStandardsFormsWorkbook(data: StandardsFormsData): Pro
           ]);
         });
         xml = patchCell(xml, "C44", event.attendees.length);
-        await addClonedSheet(zip, state, `Section B5 - ${event.title}`, xml);
+        await addClonedSheet(zip, state, `Section B5 - ${event.title}`, xml, path);
       }
     }
   }
@@ -307,6 +310,8 @@ export async function buildStandardsFormsWorkbook(data: StandardsFormsData): Pro
       await removeSheet(zip, `Section ${code}`);
     }
   }
+
+  await signStandardsSheets(zip, data.signer ?? null);
 
   const workbookXml = await readEntry(zip, "xl/workbook.xml");
   zip.file("xl/workbook.xml", forceFullCalcOnLoad(workbookXml));

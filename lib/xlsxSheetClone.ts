@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { escapeXmlText, readEntry } from "@/lib/xlsxPatch";
+import { cloneSheetDrawing } from "@/lib/xlsxImages";
 
 // Shared "clone a worksheet N times" helpers — originally written for
 // Community Service (one sheet per member) and reused by Study Hours and
@@ -55,12 +56,17 @@ function escapeXmlAttr(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
+// `sourceSheetPath` is the template sheet `sheetXml` was copied from —
+// pass it so the clone keeps that sheet's crest (see
+// lib/xlsxImages.ts cloneSheetDrawing for why it's lost otherwise).
+// Returns the new sheet's part path.
 export async function addClonedSheet(
   zip: JSZip,
   state: WorkbookState,
   displayName: string,
-  sheetXml: string
-): Promise<void> {
+  sheetXml: string,
+  sourceSheetPath?: string
+): Promise<string> {
   const safeName = sanitizeSheetName(displayName, state.usedNames);
   const partPath = `xl/worksheets/sheet${state.nextPartNumber}.xml`;
   const relId = `rIdClone${state.nextRelId}`;
@@ -69,7 +75,12 @@ export async function addClonedSheet(
   state.nextRelId++;
   state.nextSheetId++;
 
-  zip.file(partPath, sheetXml);
+  zip.file(
+    partPath,
+    sourceSheetPath
+      ? await cloneSheetDrawing(zip, sourceSheetPath, partPath, sheetXml)
+      : sheetXml.replace(/<drawing r:id="[^"]+"\s*\/>/, "")
+  );
 
   let workbookXml = await readEntry(zip, "xl/workbook.xml");
   workbookXml = workbookXml.replace(
@@ -91,6 +102,7 @@ export async function addClonedSheet(
     `<Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml" PartName="/xl/worksheets/sheet${state.nextPartNumber - 1}.xml"/></Types>`
   );
   zip.file("[Content_Types].xml", contentTypesXml);
+  return partPath;
 }
 
 // The inverse of addClonedSheet — drops a sheet a multi-section template

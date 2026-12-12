@@ -7,6 +7,7 @@ import { currentTermLabel, currentTermRange } from "@/lib/studyHours";
 import { prisma } from "@/lib/prisma";
 import { requireModuleOwnerApi } from "@/lib/session";
 import { excludeNewMembers, includeNewFromUrl } from "@/lib/newMembers";
+import { loadExportSigner } from "@/lib/exportSigner";
 
 // Chapter Standards Section B4 (Active Member Study Hour Completion) and
 // Section B6 (Inactive), computed from each member's weekly logged
@@ -37,7 +38,8 @@ export async function GET(request: Request) {
     includeNew ? inactiveMembers : excludeNewMembers(inactiveMembers, term),
     term,
     start,
-    end
+    end,
+    await loadExportSigner(access.member)
   );
   const file = new Uint8Array(bytes.length);
   file.set(bytes);

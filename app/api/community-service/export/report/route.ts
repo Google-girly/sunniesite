@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requireModuleOwnerApi } from "@/lib/session";
 import { excludeNewMembers, includeNewFromUrl } from "@/lib/newMembers";
 import { currentTermLabel } from "@/lib/studyHours";
+import { loadExportSigner } from "@/lib/exportSigner";
 
 // The compiled "Community Service Chapter Standard Forms" — Section C3/C4
 // (every Active/Inactive member's hour log, several per sheet) and
@@ -31,7 +32,11 @@ export async function GET(request: Request) {
     include: { makeUpProjects: true },
   });
 
-  const bytes = await buildCommunityServiceReportWorkbook(keep(hoursMembers), keep(makeUpMembers));
+  const bytes = await buildCommunityServiceReportWorkbook(
+    keep(hoursMembers),
+    keep(makeUpMembers),
+    await loadExportSigner(access.member)
+  );
   const file = new Uint8Array(bytes.length);
   file.set(bytes);
 

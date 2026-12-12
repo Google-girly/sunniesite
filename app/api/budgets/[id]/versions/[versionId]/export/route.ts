@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildBudgetWorkbook, budgetExportFilename } from "@/lib/budgetExport";
+import { loadExportSigner } from "@/lib/exportSigner";
+import { getCurrentMember } from "@/lib/session";
 
 interface RouteParams {
   params: Promise<{ id: string; versionId: string }>;
@@ -17,7 +19,11 @@ export async function GET(_request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: "Budget version not found." }, { status: 404 });
   }
 
-  const bytes = await buildBudgetWorkbook(version.budget, version);
+  const bytes = await buildBudgetWorkbook(
+    version.budget,
+    version,
+    await loadExportSigner(await getCurrentMember())
+  );
   // Re-copy into a plain, non-shared ArrayBuffer: JSZip's output type is
   // wider (ArrayBufferLike, which also covers SharedArrayBuffer) than
   // what Blob's constructor will accept.

@@ -13,6 +13,7 @@ import {
   forceFullCalcOnLoad,
 } from "@/lib/xlsxPatch";
 import { addClonedSheet, initialWorkbookState } from "@/lib/xlsxSheetClone";
+import { signStandardsSheets, type ExportSigner } from "@/lib/xlsxSignatures";
 
 type MemberWithHours = Member & { serviceHours: ServiceHourEntry[] };
 type MemberWithMakeUp = Member & { makeUpProjects: MakeUpProject[] };
@@ -164,7 +165,7 @@ export async function buildCommunityServiceWorkbook(
       ]);
     });
 
-    await addClonedSheet(zip, state, member.name, sheetXml);
+    await addClonedSheet(zip, state, member.name, sheetXml, exampleSheetPath);
   }
 
   const workbookXml = await readEntry(zip, "xl/workbook.xml");
@@ -204,7 +205,8 @@ const REPORT_MAX_ROW = 1000; // matches both sheets' pre-styled extent (~1026/10
 // Section C6 only covers members who actually have a MakeUpProject row.
 export async function buildCommunityServiceReportWorkbook(
   hoursMembers: MemberWithHours[],
-  makeUpMembers: MemberWithMakeUp[]
+  makeUpMembers: MemberWithMakeUp[],
+  signer: ExportSigner | null = null
 ): Promise<Uint8Array> {
   const templateBuffer = await fs.readFile(REPORT_TEMPLATE_PATH);
   const zip = await JSZip.loadAsync(templateBuffer);
@@ -264,6 +266,8 @@ export async function buildCommunityServiceReportWorkbook(
     c6Xml = patchCells(c6Xml, edits);
   });
   zip.file(c6Path, c6Xml);
+
+  await signStandardsSheets(zip, signer);
 
   const workbookXml = await readEntry(zip, "xl/workbook.xml");
   zip.file("xl/workbook.xml", forceFullCalcOnLoad(workbookXml));

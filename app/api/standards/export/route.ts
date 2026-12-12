@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentMember } from "@/lib/session";
 import { ownsModule } from "@/lib/permissions";
 import { includeNewFromUrl, isNewMember } from "@/lib/newMembers";
+import { loadExportSigner } from "@/lib/exportSigner";
 
 // Builds the compiled "Official Standards Forms" packet — Sections B1,
 // B2, B3, B5, D4, D9, D10, D11. Sections C3/C4 and C6 export from
@@ -88,6 +89,7 @@ export async function GET(request: Request) {
       : sisterOfTheMonths.map((r) => ({ ...r, member: null, memberId: null })),
     certificationRecords,
     section,
+    signer: await loadExportSigner(viewer),
   });
   const file = new Uint8Array(bytes.length);
   file.set(bytes);

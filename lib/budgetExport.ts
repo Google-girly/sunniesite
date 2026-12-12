@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import JSZip from "jszip";
+import { placeSignatureAboveRow, type ExportSigner } from "@/lib/xlsxSignatures";
 import type { Budget, BudgetLineItem, BudgetVersion } from "@/app/generated/prisma/client";
 import { calculateBudgetTotals, lineItemTotal, type BudgetStage } from "@/lib/budgets";
 import {
@@ -49,7 +50,8 @@ const MAX_LINE_ITEMS = 37;
 // grid of print pages, so that gets stripped on export too.
 export async function buildBudgetWorkbook(
   budget: Budget,
-  version: VersionWithItems
+  version: VersionWithItems,
+  signer: ExportSigner | null = null
 ): Promise<Uint8Array> {
   const templateBuffer = await fs.readFile(TEMPLATE_PATH);
   const zip = await JSZip.loadAsync(templateBuffer);
@@ -66,6 +68,9 @@ export async function buildBudgetWorkbook(
   const otherSheetXml = await readEntry(zip, otherSheetPath);
   zip.file(otherSheetPath, forcePageFitToOnePage(otherSheetXml));
 
+  await addTreasurerSignatureLine(zip, stage === "FINAL" ? "Final Budget" : "Tentative Budget", signer);
+  await addTreasurerSignatureLine(zip, otherSheetName, null);
+
   return finalizeWorkbook(zip);
 }
 
@@ -76,7 +81,8 @@ export async function buildBudgetWorkbook(
 // just applied to up to two sheets in one pass instead of one.
 export async function buildFullBudgetWorkbook(
   budget: Budget,
-  versions: { tentative?: VersionWithItems; final?: VersionWithItems }
+  versions: { tentative?: VersionWithItems; final?: VersionWithItems },
+  signer: ExportSigner | null = null
 ): Promise<Uint8Array> {
   const templateBuffer = await fs.readFile(TEMPLATE_PATH);
   const zip = await JSZip.loadAsync(templateBuffer);
@@ -94,9 +100,55 @@ export async function buildFullBudgetWorkbook(
       const sheetXml = await readEntry(zip, sheetPath);
       zip.file(sheetPath, forcePageFitToOnePage(sheetXml));
     }
+    await addTreasurerSignatureLine(
+      zip,
+      stage === "FINAL" ? "Final Budget" : "Tentative Budget",
+      version ? signer : null
+    );
   }
 
   return finalizeWorkbook(zip);
+}
+
+// Chapter Standards §G.5: "Both [the tentative and final budget] must be
+// signed by the Chapter Treasurer" — but the real SON Expense Budget
+// template has nowhere to sign. This adds a signing line just under the
+// NVP Finance box (row 56 made tall enough to sign on, "Signature,
+// Treasurer" caption on row 57, same convention as the official
+// Chapter Standards sheets) and stretches the print area to include it.
+// When the Treasurer herself exports, her saved drawn signature goes on
+// the line (see lib/xlsxSignatures.ts); anyone else gets a blank line.
+const SIGNATURE_SPACE_ROW = 56;
+const SIGNATURE_CAPTION_ROW = 57;
+
+async function addTreasurerSignatureLine(
+  zip: JSZip,
+  sheetName: string,
+  signer: ExportSigner | null
+): Promise<void> {
+  const sheetPath = await resolveSheetPath(zip, sheetName);
+  let xml = await readEntry(zip, sheetPath);
+  xml = xml.replace(new RegExp(`<row r="${SIGNATURE_SPACE_ROW}"((?:\\s+[\\w:.-]+="[^"]*")*)>`), (_m, attrs: string) => {
+    const kept = attrs.replace(/\s+(ht|customHeight)="[^"]*"/g, "");
+    return `<row r="${SIGNATURE_SPACE_ROW}"${kept} ht="36" customHeight="1">`;
+  });
+  xml = patchCells(xml, [
+    { ref: `A${SIGNATURE_SPACE_ROW}`, value: "_______________________________________" },
+    { ref: `A${SIGNATURE_CAPTION_ROW}`, value: "Signature, Treasurer" },
+  ]);
+  zip.file(sheetPath, xml);
+
+  let workbookXml = await readEntry(zip, "xl/workbook.xml");
+  const escapedName = sheetName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  workbookXml = workbookXml.replace(
+    new RegExp(`('${escapedName}'!\\$A\\$1:\\$[A-Z]+\\$)(\\d+)`),
+    (m, head: string, last: string) => (Number(last) < SIGNATURE_CAPTION_ROW ? `${head}${SIGNATURE_CAPTION_ROW}` : m)
+  );
+  zip.file("xl/workbook.xml", workbookXml);
+
+  if (signer && signer.positions.includes("Treasurer")) {
+    await placeSignatureAboveRow(zip, sheetPath, SIGNATURE_CAPTION_ROW, signer.png);
+  }
 }
 
 // Writes one stage's data into its sheet: header box, line items, notes,

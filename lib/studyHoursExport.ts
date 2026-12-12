@@ -12,6 +12,7 @@ import {
   forceFullCalcOnLoad,
 } from "@/lib/xlsxPatch";
 import { addClonedSheet, initialWorkbookState, removeSheet } from "@/lib/xlsxSheetClone";
+import { signStandardsSheets, type ExportSigner } from "@/lib/xlsxSignatures";
 
 type MemberWithStudyHours = Member & { studyHours: StudyHourEntry[] };
 
@@ -107,7 +108,7 @@ export async function buildStudyHoursWorkbook(
       });
 
       const sheetName = c === 0 ? member.name : `${member.name} (cont.)`;
-      await addClonedSheet(zip, state, sheetName, sheetXml);
+      await addClonedSheet(zip, state, sheetName, sheetXml, sheetPath);
     }
   }
 
@@ -174,7 +175,8 @@ export async function buildStudyHoursReportWorkbook(
   inactiveMembers: MemberWithStudyHours[],
   term: string,
   termStart: string,
-  termEnd: string
+  termEnd: string,
+  signer: ExportSigner | null = null
 ): Promise<Uint8Array> {
   const templateBuffer = await fs.readFile(STANDARDS_TEMPLATE_PATH);
   const zip = await JSZip.loadAsync(templateBuffer);
@@ -197,6 +199,7 @@ export async function buildStudyHoursReportWorkbook(
   ]) {
     await removeSheet(zip, name);
   }
+  await signStandardsSheets(zip, signer);
 
   const workbookXml = await readEntry(zip, "xl/workbook.xml");
   zip.file("xl/workbook.xml", forceFullCalcOnLoad(workbookXml));
