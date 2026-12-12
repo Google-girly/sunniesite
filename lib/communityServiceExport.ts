@@ -104,6 +104,18 @@ function forceCellStyle(xml: string, ref: string, styleId: string): string {
   return xml.replace(cellRe, `$1 s="${styleId}"`);
 }
 
+// Chapter Standards §C.3: "Hours must be organized by scroll number, not
+// by event." Members go in scroll (line) number order everywhere this
+// module exports; anyone without a number goes last, by name.
+function byScrollNumber(
+  a: { crossingNumber: number | null; name: string },
+  b: { crossingNumber: number | null; name: string }
+): number {
+  const an = a.crossingNumber ?? Number.POSITIVE_INFINITY;
+  const bn = b.crossingNumber ?? Number.POSITIVE_INFINITY;
+  return an !== bn ? an - bn : a.name.localeCompare(b.name);
+}
+
 // Builds one workbook with the real "Community Service Hours" template's
 // EXAMPLE sheet cloned once per Active/Inactive roster member — same
 // header layout (Chapter/Term/Name and Line Number/Position/Personal
@@ -129,7 +141,7 @@ export async function buildCommunityServiceWorkbook(
   const state = initialWorkbookState(["EXAMPLE"], 2, 2);
   const term = currentTerm();
 
-  const sorted = [...members].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = [...members].sort(byScrollNumber);
 
   for (const member of sorted) {
     let sheetXml = exampleXml;
@@ -203,6 +215,7 @@ const FILLER_ROWS = 40; // plain rows after the last block, like the template's 
 // regenerates the block merges to match.
 interface MemberBlock {
   name: string;
+  scrollNumber?: number | null; // goes in the block's merged column-A cell
   rows: CellEdit[][]; // one array of edits per data row; refs are column letters only ("B")
   firstRowExtra?: CellEdit[]; // also column letters, applied to the first data row
 }
@@ -251,6 +264,7 @@ function layoutMemberBlocks(xml: string, firstNameRow: number, blocks: MemberBlo
     merges.push(`A${nameRow}:B${nameRow}`, `C${nameRow}:F${nameRow}`, `A${nameRow + 1}:A${lastRow}`);
 
     if (block.name) edits.push({ ref: `A${nameRow}`, value: `Name: ${block.name}` });
+    if (block.scrollNumber != null) edits.push({ ref: `A${nameRow + 1}`, value: block.scrollNumber });
     block.rows.forEach((cells, i) => {
       for (const c of cells) edits.push({ ref: `${c.ref}${nameRow + 2 + i}`, value: c.value });
     });
@@ -292,9 +306,10 @@ export async function buildCommunityServiceReportWorkbook(
   c3c4Xml = patchCell(c3c4Xml, "A10", "Chapter: Theta");
   c3c4Xml = patchCell(c3c4Xml, "C10", `Term: ${term}`);
   const hoursBlocks: MemberBlock[] = [...hoursMembers]
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort(byScrollNumber)
     .map((member) => ({
       name: member.name,
+      scrollNumber: member.crossingNumber,
       rows: [...member.serviceHours]
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((entry) => [
@@ -315,9 +330,10 @@ export async function buildCommunityServiceReportWorkbook(
   c6Xml = patchCell(c6Xml, "C10", `Term: ${term}`);
   const makeUpBlocks: MemberBlock[] = [...makeUpMembers]
     .filter((m) => m.makeUpProjects.length > 0)
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort(byScrollNumber)
     .map((member) => ({
       name: member.name,
+      scrollNumber: member.crossingNumber,
       rows: [...member.makeUpProjects]
         .sort((a, b) => a.term.localeCompare(b.term))
         .map((project) => [
