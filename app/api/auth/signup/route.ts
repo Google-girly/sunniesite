@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { isMemberStatus, serializeRoles } from "@/lib/roster";
 import { OFFICER_POSITIONS } from "@/lib/positions";
+import { isValidCrossingTerm } from "@/lib/newMembers";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -76,8 +77,8 @@ export async function POST(request: Request) {
   if (!isMemberStatus(status)) {
     return NextResponse.json({ error: "Select a valid Status." }, { status: 400 });
   }
-  if (!crossingTerm) {
-    return NextResponse.json({ error: "Crossing Term is required (e.g. Fall 2024)." }, { status: 400 });
+  if (!isValidCrossingTerm(crossingTerm)) {
+    return NextResponse.json({ error: "Pick your Crossing Term (semester and year)." }, { status: 400 });
   }
   if (!EMAIL_RE.test(email)) {
     return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });

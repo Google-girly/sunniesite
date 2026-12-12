@@ -58,3 +58,22 @@ export function includeNewFromUrl(url: URL): boolean {
   const v = url.searchParams.get("includeNew");
   return v === "1" || v === "true";
 }
+
+// Crossing-term choices for /signup (Dec 2026) — a fixed Fall/Spring +
+// year pair instead of free text, so every new sign-up lands in the
+// exact "Fall 2026" shape termOrdinal() above reads. Years run from
+// CROSSING_FIRST_YEAR through the current year, newest first.
+export const CROSSING_SEASONS = ["Fall", "Spring"] as const;
+const CROSSING_FIRST_YEAR = 2010;
+
+export function crossingYears(now: Date = new Date()): number[] {
+  const years: number[] = [];
+  for (let y = now.getFullYear(); y >= CROSSING_FIRST_YEAR; y--) years.push(y);
+  return years;
+}
+
+export function isValidCrossingTerm(value: string): boolean {
+  const match = /^(Fall|Spring) (\d{4})$/.exec(value);
+  if (!match) return false;
+  return crossingYears().includes(Number(match[2]));
+}

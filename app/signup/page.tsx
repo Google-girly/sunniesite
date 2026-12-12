@@ -6,6 +6,7 @@ import { CHAPTER_ORG_NAME, CHAPTER_LABEL } from "@/lib/chapterConfig";
 import { PasswordInput } from "@/components/PasswordInput";
 import { MEMBER_STATUSES, MEMBER_STATUS_LABELS } from "@/lib/roster";
 import { RoleDropdown } from "@/components/RoleDropdown";
+import { CROSSING_SEASONS, crossingYears } from "@/lib/newMembers";
 
 const fieldLabel = "mt-4 block text-sm font-medium text-stone-700";
 const fieldInput =
@@ -20,7 +21,9 @@ export default function SignupPage() {
   const [nickname, setNickname] = useState("");
   const [roles, setRoles] = useState<string[]>([]);
   const [status, setStatus] = useState<(typeof MEMBER_STATUSES)[number]>("ACTIVE");
-  const [crossingTerm, setCrossingTerm] = useState("");
+  const [crossingSeason, setCrossingSeason] = useState("");
+  const [crossingYear, setCrossingYear] = useState("");
+  const crossingTerm = crossingSeason && crossingYear ? `${crossingSeason} ${crossingYear}` : "";
   const [notes, setNotes] = useState("");
   const [signupPassword, setSignupPassword] = useState("");
   const [password, setPassword] = useState("");
@@ -181,13 +184,35 @@ export default function SignupPage() {
                 <label htmlFor="crossing-term" className="block text-sm font-medium text-stone-700">
                   Crossing Term
                 </label>
-                <input
-                  id="crossing-term"
-                  value={crossingTerm}
-                  onChange={(e) => setCrossingTerm(e.target.value)}
-                  placeholder="e.g. Fall 2024"
-                  className={fieldInput}
-                />
+                <div className="flex gap-2">
+                  <select
+                    id="crossing-term"
+                    aria-label="Crossing semester"
+                    value={crossingSeason}
+                    onChange={(e) => setCrossingSeason(e.target.value)}
+                    className={fieldInput}
+                  >
+                    <option value="">Semester</option>
+                    {CROSSING_SEASONS.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Crossing year"
+                    value={crossingYear}
+                    onChange={(e) => setCrossingYear(e.target.value)}
+                    className={fieldInput}
+                  >
+                    <option value="">Year</option>
+                    {crossingYears().map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
