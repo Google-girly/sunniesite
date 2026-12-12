@@ -12,13 +12,28 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const memberId = typeof body.memberId === "string" ? body.memberId.trim() : "";
-  if (!memberId) {
-    return NextResponse.json({ error: "Member is required." }, { status: 400 });
+  // Group sessions (Dec 2026) — same as Community Service: `memberIds`
+  // logs one identical entry per member in a single request (returns an
+  // array); plain `memberId` still logs one (returns the entry).
+  const isGroup = Array.isArray(body.memberIds);
+  const memberIds: string[] = isGroup
+    ? [
+        ...new Set(
+          (body.memberIds as unknown[])
+            .filter((id): id is string => typeof id === "string")
+            .map((id) => id.trim())
+            .filter(Boolean)
+        ),
+      ]
+    : typeof body.memberId === "string" && body.memberId.trim()
+      ? [body.memberId.trim()]
+      : [];
+  if (memberIds.length === 0) {
+    return NextResponse.json({ error: isGroup ? "Pick at least one member." : "Member is required." }, { status: 400 });
   }
   // Self-service — you can log hours for yourself; only the Vice
   // President/President can log for someone else.
-  if (!canManageRecord(viewer, "study-hours", memberId)) {
+  if (!memberIds.every((id) => canManageRecord(viewer, "study-hours", id))) {
     return NextResponse.json({ error: "You can only log your own study hours." }, { status: 403 });
   }
 
@@ -49,14 +64,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Time Out is required." }, { status: 400 });
   }
 
-  const member = await prisma.member.findUnique({ where: { id: memberId } });
-  if (!member) {
+  const found = await prisma.member.count({ where: { id: { in: memberIds } } });
+  if (found !== memberIds.length) {
     return NextResponse.json({ error: "Member not found." }, { status: 404 });
   }
 
-  const entry = await prisma.studyHourEntry.create({
-    data: { memberId, date, location, hours, timeIn, timeOut },
-  });
+  const entries = await prisma.$transaction(
+    memberIds.map((memberId) =>
+      prisma.studyHourEntry.create({ data: { memberId, date, location, hours, timeIn, timeOut } })
+    )
+  );
 
-  return NextResponse.json(entry, { status: 201 });
+  return NextResponse.json(isGroup ? entries : entries[0], { status: 201 });
 }

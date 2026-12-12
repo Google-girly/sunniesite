@@ -89,6 +89,20 @@ export function StudyHoursClient({
   const [logForm, setLogForm] = useState<LogHoursForm>(emptyLogForm(initialMembers[0]?.id ?? ""));
   const [logError, setLogError] = useState<string | null>(null);
   const [logging, setLogging] = useState(false);
+  // Group sessions (Dec 2026): whoever manages Study Hours (canExport —
+  // the VP/President) can tick several members and everyone ticked gets
+  // the same entry in one save. Members logging their own hours still
+  // just see themselves in "Who".
+  const canManageAll = canExport;
+  const [groupIds, setGroupIds] = useState<Set<string>>(new Set());
+  function toggleGroupMember(id: string) {
+    setGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   // President/VP/VP of Communications can look at a term other than
   // whatever today's date falls into (lib/permissions.ts canSelectTerm);
@@ -121,8 +135,8 @@ export function StudyHoursClient({
 
   async function handleLogHours(e: React.FormEvent) {
     e.preventDefault();
-    if (!logForm.memberId) {
-      setLogError("Pick who this is for.");
+    if (canManageAll ? groupIds.size === 0 : !logForm.memberId) {
+      setLogError(canManageAll ? "Tick at least one member." : "Pick who this is for.");
       return;
     }
     if (!logForm.location.trim()) {
@@ -149,7 +163,7 @@ export function StudyHoursClient({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        memberId: logForm.memberId,
+        ...(canManageAll ? { memberIds: [...groupIds] } : { memberId: logForm.memberId }),
         date: logForm.date,
         location: logForm.location.trim(),
         hours,
@@ -164,13 +178,16 @@ export function StudyHoursClient({
       return;
     }
 
-    const created: StudyHourEntry = await res.json();
+    const data: StudyHourEntry | StudyHourEntry[] = await res.json();
+    const created = Array.isArray(data) ? data : [data];
     setMembers((prev) =>
-      prev.map((m) =>
-        m.id === logForm.memberId ? { ...m, studyHours: [...m.studyHours, created] } : m
-      )
+      prev.map((m) => {
+        const mine = created.filter((entry) => entry.memberId === m.id);
+        return mine.length > 0 ? { ...m, studyHours: [...m.studyHours, ...mine] } : m;
+      })
     );
     setLogForm(emptyLogForm(logForm.memberId));
+    setGroupIds(new Set());
     setShowLogForm(false);
   }
 
@@ -256,6 +273,46 @@ export function StudyHoursClient({
           onSubmit={handleLogHours}
           className="mt-4 grid grid-cols-1 gap-4 rounded-lg border border-stone-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4"
         >
+          {canManageAll ? (
+            <fieldset aria-label="Who" className="sm:col-span-2 lg:col-span-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-xs font-medium text-stone-600">
+                  Who <span className="text-burgundy-500">*</span>
+                  <span className="ml-1 font-normal text-stone-400">
+                    ({groupIds.size} selected · everyone selected gets the same entry)
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setGroupIds(new Set(members.map((m) => m.id)))}
+                  className="text-xs font-medium text-burgundy-600 hover:text-burgundy-800"
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGroupIds(new Set())}
+                  className="text-xs font-medium text-stone-500 hover:text-stone-700"
+                >
+                  Clear
+                </button>
+              </div>
+              <div className="mt-2 grid max-h-56 grid-cols-1 gap-1 overflow-y-auto rounded-md border border-stone-200 p-2 sm:grid-cols-2 lg:grid-cols-3">
+                {members.map((m) => (
+                  <label key={m.id} className="flex items-center gap-2 rounded px-1 py-0.5 text-sm text-stone-700 hover:bg-stone-50">
+                    <input
+                      type="checkbox"
+                      checked={groupIds.has(m.id)}
+                      onChange={() => toggleGroupMember(m.id)}
+                      className="rounded border-stone-300 text-burgundy-600 focus:ring-burgundy-400"
+                    />
+                    <span>{m.name}</span>
+                    {isNewMember(m.crossingTerm, selectedTermLabel) && <NewMemberBadge />}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : (
           <div>
             <label className="block text-xs font-medium text-stone-600">
               Who <span className="text-burgundy-500">*</span>
@@ -273,6 +330,7 @@ export function StudyHoursClient({
               ))}
             </select>
           </div>
+          )}
           <div>
             <label className="block text-xs font-medium text-stone-600">
               Date <span className="text-burgundy-500">*</span>
@@ -343,7 +401,11 @@ export function StudyHoursClient({
               disabled={logging}
               className="rounded-md bg-burgundy-600 px-4 py-2 text-sm font-medium text-white hover:bg-burgundy-700 disabled:opacity-50"
             >
-              {logging ? "Saving..." : "Add entry"}
+              {logging
+                ? "Saving..."
+                : canManageAll && groupIds.size > 1
+                  ? `Add entry for ${groupIds.size} members`
+                  : "Add entry"}
             </button>
           </div>
         </form>
