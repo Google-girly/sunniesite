@@ -11,6 +11,8 @@ import {
   readEntry,
   resolveSheetPath,
   forceFullCalcOnLoad,
+  renumberRow,
+  rowXml,
 } from "@/lib/xlsxPatch";
 import { addClonedSheet, initialWorkbookState } from "@/lib/xlsxSheetClone";
 import { signStandardsSheets, type ExportSigner } from "@/lib/xlsxSignatures";
@@ -206,18 +208,6 @@ interface MemberBlock {
   scrollNumber?: number | null; // goes in the block's merged column-A cell
   rows: CellEdit[][]; // one array of edits per data row; refs are column letters only ("B")
   firstRowExtra?: CellEdit[]; // also column letters, applied to the first data row
-}
-
-function rowXml(xml: string, row: number): string {
-  const m = new RegExp(`<row [^>]*\\br="${row}"[^>]*?(?:/>|>[\\s\\S]*?</row>)`).exec(xml);
-  if (!m) throw new Error(`Template is missing row ${row}.`);
-  return m[0];
-}
-
-function renumberRow(row: string, to: number): string {
-  return row
-    .replace(/(<row [^>]*\br=")\d+"/, `$1${to}"`)
-    .replace(/(<c r="[A-Z]+)\d+"/g, `$1${to}"`);
 }
 
 function layoutMemberBlocks(xml: string, firstNameRow: number, blocks: MemberBlock[]): string {

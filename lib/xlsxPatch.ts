@@ -211,3 +211,17 @@ export function forceFullCalcOnLoad(workbookXml: string): string {
   if (/<calcPr\b[^/]*fullCalcOnLoad=/.test(workbookXml)) return workbookXml;
   return workbookXml.replace(/<calcPr\b([^/]*)\/>/, (_m, attrs) => `<calcPr${attrs} fullCalcOnLoad="1"/>`);
 }
+
+// The full <row> element for `row`, for using a template row as a pattern.
+export function rowXml(xml: string, row: number): string {
+  const m = new RegExp(`<row [^>]*\\br="${row}"[^>]*?(?:/>|>[\\s\\S]*?</row>)`).exec(xml);
+  if (!m) throw new Error(`Template is missing row ${row}.`);
+  return m[0];
+}
+
+// Moves a row (and every cell ref in it) to row number `to`.
+export function renumberRow(row: string, to: number): string {
+  return row
+    .replace(/(<row [^>]*\br=")\d+"/, `$1${to}"`)
+    .replace(/(<c r="[A-Z]+)\d+"/g, `$1${to}"`);
+}
