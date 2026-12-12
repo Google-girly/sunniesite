@@ -18,6 +18,8 @@ import {
   type Term,
 } from "@/lib/studyHours";
 import { todayIso } from "@/lib/meetings";
+import { isNewMember } from "@/lib/newMembers";
+import { IncludeNewMembersToggle, NewMemberBadge } from "@/components/NewMembers";
 
 type MemberWithStudyHours = Member & { studyHours: StudyHourEntry[] };
 
@@ -96,7 +98,15 @@ export function StudyHoursClient({
   // offers labels from that same table).
   const [selectedTermLabel, setSelectedTermLabel] = useState(defaultTermLabel);
   const term = termByLabel(selectedTermLabel) ?? currentTermRange();
-  const withCompletion = members.map((m) => ({
+  // New members (crossed during the selected term) are left out of the
+  // list, the on-track count and both exports unless this is checked —
+  // see lib/newMembers.ts. They can still log hours below.
+  const [includeNew, setIncludeNew] = useState(false);
+  const newCount = members.filter((m) => isNewMember(m.crossingTerm, selectedTermLabel)).length;
+  const countedMembers = includeNew
+    ? members
+    : members.filter((m) => !isNewMember(m.crossingTerm, selectedTermLabel));
+  const withCompletion = countedMembers.map((m) => ({
     member: m,
     completion: calculateWeeklyCompletion(m.studyHours, term.start, term.end),
     missed: missedWeeks(weeklyBreakdown(m.studyHours, term.start, term.end)),
@@ -188,13 +198,20 @@ export function StudyHoursClient({
         <p className="mb-4 text-sm text-stone-500">Term: {selectedTermLabel}</p>
       )}
 
+      <IncludeNewMembersToggle
+        checked={includeNew}
+        onChange={setIncludeNew}
+        newCount={newCount}
+        termLabel={selectedTermLabel}
+      />
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-lg border border-stone-200 bg-white p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
             On Track This Term (80%+)
           </p>
           <p className="mt-1 text-xl font-semibold text-stone-900">
-            {metCount} / {members.length}
+            {metCount} / {countedMembers.length}
           </p>
         </div>
         <div className="flex flex-col justify-center gap-2 rounded-lg border border-stone-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-end">
@@ -210,7 +227,10 @@ export function StudyHoursClient({
           {canExport && (
             <>
               <a
-                href="/api/study-hours/export"
+                href={`/api/study-hours/export?${new URLSearchParams({
+                  term: selectedTermLabel,
+                  ...(includeNew ? { includeNew: "1" } : {}),
+                })}`}
                 className="rounded-md border border-stone-300 px-3 py-1.5 text-center text-sm font-medium text-stone-700 hover:bg-stone-50"
               >
                 Export Hour Logs
@@ -220,6 +240,7 @@ export function StudyHoursClient({
                   term: selectedTermLabel,
                   start: term.start,
                   end: term.end,
+                  ...(includeNew ? { includeNew: "1" } : {}),
                 })}`}
                 className="rounded-md border border-stone-300 px-3 py-1.5 text-center text-sm font-medium text-stone-700 hover:bg-stone-50"
               >
@@ -355,7 +376,10 @@ export function StudyHoursClient({
 
             {visibleCompletion.map(({ member, completion, missed, total }) => (
               <tr key={member.id}>
-                <td className="px-4 py-2.5 font-medium text-stone-900">{member.name}</td>
+                <td className="px-4 py-2.5 font-medium text-stone-900">
+                  {member.name}
+                  {isNewMember(member.crossingTerm, selectedTermLabel) && <NewMemberBadge />}
+                </td>
                 <td className="px-4 py-2.5 text-stone-600">{member.phone || "—"}</td>
                 <td className="px-4 py-2.5">
                   {completion.percentage >= WEEKLY_COMPLETION_THRESHOLD * 100 ? (

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePageAccess } from "@/lib/session";
 import { NotAuthorized } from "@/components/NotAuthorized";
 import { FinesClient } from "./FinesClient";
+import { currentTermLabel } from "@/lib/studyHours";
 import { moduleDescription } from "@/lib/modules";
 
 // Server component: reads every member plus her ledger entries for the
@@ -22,7 +23,7 @@ export default async function FinesPage() {
       <p className="mt-1 text-sm text-stone-500">{moduleDescription("fines")}</p>
 
       <div className="mt-6">
-        <FinesClient initialMembers={members} />
+        <FinesClient initialMembers={members} termLabel={currentTermLabel()} />
       </div>
     </div>
   );

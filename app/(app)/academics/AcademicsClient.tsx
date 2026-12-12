@@ -1,5 +1,6 @@
 "use client";
 
+import { isNewMember } from "@/lib/newMembers";
 import { showError } from "@/lib/feedback";
 
 import { useState } from "react";
@@ -694,6 +695,11 @@ export function AcademicsClient({
 }) {
   const [term, setTerm] = useState(currentTermLabel());
   const [year, setYear] = useState(new Date().getFullYear());
+  // B1/B2/B3 leave out members who crossed during the export term unless
+  // this is checked (B2 goes by the mentee) — see lib/newMembers.ts.
+  const [includeNew, setIncludeNew] = useState(false);
+  const newCount = members.filter((m) => isNewMember(m.crossingTerm, term)).length;
+  const includeNewParam = includeNew ? "&includeNew=1" : "";
 
   return (
     <div className="space-y-4">
@@ -714,8 +720,19 @@ export function AcademicsClient({
           </div>
         </div>
         <div className="flex flex-col items-end gap-2">
+          {newCount > 0 && (
+            <label className="flex items-center gap-2 text-xs text-stone-600">
+              <input
+                type="checkbox"
+                checked={includeNew}
+                onChange={(e) => setIncludeNew(e.target.checked)}
+                className="rounded border-stone-300 text-burgundy-600 focus:ring-burgundy-400"
+              />
+              Include new members ({newCount} crossed {term}) in B1–B3
+            </label>
+          )}
           <a
-            href={`/api/standards/export?term=${encodeURIComponent(term)}&year=${year}`}
+            href={`/api/standards/export?term=${encodeURIComponent(term)}&year=${year}${includeNewParam}`}
             className="rounded-md bg-burgundy-600 px-4 py-2 text-sm font-medium text-white hover:bg-burgundy-700"
           >
             Export Full Standards Packet
@@ -725,7 +742,7 @@ export function AcademicsClient({
             {["B1", "B2", "B3", "B5"].map((code) => (
               <a
                 key={code}
-                href={`/api/standards/export?section=${code}&term=${encodeURIComponent(term)}&year=${year}`}
+                href={`/api/standards/export?section=${code}&term=${encodeURIComponent(term)}&year=${year}${includeNewParam}`}
                 className="rounded-md border border-stone-300 px-2 py-1 font-medium text-burgundy-600 hover:bg-stone-50 hover:text-burgundy-800"
               >
                 {code}

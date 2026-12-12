@@ -6,6 +6,8 @@ import { SearchFilter, matchesSearch } from "@/components/SearchFilter";
 import type { AccountEntry, Member } from "@/app/generated/prisma/client";
 import { calculateBalance, formatCurrency } from "@/lib/fines";
 import { MEMBER_STATUS_LABELS, type MemberStatus } from "@/lib/roster";
+import { isNewMember } from "@/lib/newMembers";
+import { IncludeNewMembersToggle, NewMemberBadge } from "@/components/NewMembers";
 
 type MemberWithEntries = Member & { accountEntries: AccountEntry[] };
 
@@ -35,10 +37,24 @@ function BalancePill({ balance }: { balance: number }) {
   );
 }
 
-export function FinesClient({ initialMembers }: { initialMembers: MemberWithEntries[] }) {
+export function FinesClient({
+  initialMembers,
+  termLabel,
+}: {
+  initialMembers: MemberWithEntries[];
+  termLabel: string;
+}) {
   const [members] = useState<MemberWithEntries[]>(sortByName(initialMembers));
 
-  const withBalances = members.map((m) => ({
+  // Chapter Standards G3 (Member Accounts) only counts members who were
+  // fully initiated before the term began, so new members are left out
+  // of the list and both totals unless this is checked — see
+  // lib/newMembers.ts. Their own account pages are unaffected.
+  const [includeNew, setIncludeNew] = useState(false);
+  const newCount = members.filter((m) => isNewMember(m.crossingTerm, termLabel)).length;
+  const countedMembers = includeNew ? members : members.filter((m) => !isNewMember(m.crossingTerm, termLabel));
+
+  const withBalances = countedMembers.map((m) => ({
     member: m,
     balance: calculateBalance(m.accountEntries),
   }));
@@ -52,6 +68,13 @@ export function FinesClient({ initialMembers }: { initialMembers: MemberWithEntr
 
   return (
     <div>
+      <IncludeNewMembersToggle
+        checked={includeNew}
+        onChange={setIncludeNew}
+        newCount={newCount}
+        termLabel={termLabel}
+      />
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-lg border border-stone-200 bg-white p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
@@ -96,7 +119,10 @@ export function FinesClient({ initialMembers }: { initialMembers: MemberWithEntr
 
             {visibleBalances.map(({ member, balance }) => (
               <tr key={member.id}>
-                <td className="px-4 py-2.5 font-medium text-stone-900">{member.name}</td>
+                <td className="px-4 py-2.5 font-medium text-stone-900">
+                  {member.name}
+                  {isNewMember(member.crossingTerm, termLabel) && <NewMemberBadge />}
+                </td>
                 <td className="px-4 py-2.5 text-stone-600">{member.role || "—"}</td>
                 <td className="px-4 py-2.5 text-stone-600">
                   {MEMBER_STATUS_LABELS[member.status as MemberStatus] ?? member.status}

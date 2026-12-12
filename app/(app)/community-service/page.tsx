@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentMember } from "@/lib/session";
 import { canAccessModule, ownsModule } from "@/lib/permissions";
 import { NotAuthorized } from "@/components/NotAuthorized";
+import { currentTermLabel } from "@/lib/studyHours";
 import { CommunityServiceClient } from "./CommunityServiceClient";
 
 // Server component: reads every Active/Inactive member plus her logged
@@ -40,7 +41,11 @@ export default async function CommunityServicePage() {
       )}
 
       <div className="mt-6">
-        <CommunityServiceClient initialMembers={members} canManageAll={canSeeEveryone} />
+        <CommunityServiceClient
+          initialMembers={members}
+          canManageAll={canSeeEveryone}
+          termLabel={currentTermLabel()}
+        />
       </div>
     </div>
   );

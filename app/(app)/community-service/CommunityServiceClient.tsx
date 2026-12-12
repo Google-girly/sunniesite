@@ -14,6 +14,8 @@ import {
   type ServiceCategory,
 } from "@/lib/communityService";
 import { todayIso } from "@/lib/meetings";
+import { isNewMember } from "@/lib/newMembers";
+import { IncludeNewMembersToggle, NewMemberBadge } from "@/components/NewMembers";
 
 type MemberWithService = Member & {
   serviceHours: ServiceHourEntry[];
@@ -72,9 +74,11 @@ function ProgressBar({ value, required }: { value: number; required: number }) {
 export function CommunityServiceClient({
   initialMembers,
   canManageAll,
+  termLabel,
 }: {
   initialMembers: MemberWithService[];
   canManageAll: boolean;
+  termLabel: string;
 }) {
   const [members, setMembers] = useState<MemberWithService[]>(sortByName(initialMembers));
 
@@ -83,7 +87,15 @@ export function CommunityServiceClient({
   const [logError, setLogError] = useState<string | null>(null);
   const [logging, setLogging] = useState(false);
 
-  const withTotals = members.map((m) => ({
+  // New members (crossed this term) are left out of the list, the
+  // met-requirement count and both exports unless this is checked — see
+  // lib/newMembers.ts. They can still log hours below.
+  const [includeNew, setIncludeNew] = useState(false);
+  const newCount = members.filter((m) => isNewMember(m.crossingTerm, termLabel)).length;
+  const countedMembers = includeNew ? members : members.filter((m) => !isNewMember(m.crossingTerm, termLabel));
+  const exportQuery = includeNew ? "?includeNew=1" : "";
+
+  const withTotals = countedMembers.map((m) => ({
     member: m,
     totals: calculateServiceTotals(m.serviceHours),
     onMakeUp: m.makeUpProjects.length > 0,
@@ -155,13 +167,22 @@ export function CommunityServiceClient({
 
   return (
     <div>
+      {canManageAll && (
+        <IncludeNewMembersToggle
+          checked={includeNew}
+          onChange={setIncludeNew}
+          newCount={newCount}
+          termLabel={termLabel}
+        />
+      )}
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-lg border border-stone-200 bg-white p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
             Met Annual Requirement
           </p>
           <p className="mt-1 text-xl font-semibold text-stone-900">
-            {metCount} / {members.length}
+            {metCount} / {countedMembers.length}
           </p>
         </div>
         <div className="flex flex-col justify-center gap-2 rounded-lg border border-stone-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-end">
@@ -177,13 +198,13 @@ export function CommunityServiceClient({
           {canManageAll && (
             <>
               <a
-                href="/api/community-service/export"
+                href={`/api/community-service/export${exportQuery}`}
                 className="rounded-md border border-stone-300 px-3 py-1.5 text-center text-sm font-medium text-stone-700 hover:bg-stone-50"
               >
                 Export Hour Logs
               </a>
               <a
-                href="/api/community-service/export/report"
+                href={`/api/community-service/export/report${exportQuery}`}
                 className="rounded-md border border-stone-300 px-3 py-1.5 text-center text-sm font-medium text-stone-700 hover:bg-stone-50"
               >
                 Export Chapter Standards Report
@@ -332,7 +353,10 @@ export function CommunityServiceClient({
 
             {visibleTotals.map(({ member, totals, onMakeUp }) => (
               <tr key={member.id}>
-                <td className="px-4 py-2.5 font-medium text-stone-900">{member.name}</td>
+                <td className="px-4 py-2.5 font-medium text-stone-900">
+                  {member.name}
+                  {isNewMember(member.crossingTerm, termLabel) && <NewMemberBadge />}
+                </td>
                 <td className="px-4 py-2.5">
                   {onMakeUp ? (
                     <span className="inline-block rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">

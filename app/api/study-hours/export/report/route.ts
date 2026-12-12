@@ -6,6 +6,7 @@ import {
 import { currentTermLabel, currentTermRange } from "@/lib/studyHours";
 import { prisma } from "@/lib/prisma";
 import { requireModuleOwnerApi } from "@/lib/session";
+import { excludeNewMembers, includeNewFromUrl } from "@/lib/newMembers";
 
 // Chapter Standards Section B4 (Active Member Study Hour Completion) and
 // Section B6 (Inactive), computed from each member's weekly logged
@@ -28,7 +29,16 @@ export async function GET(request: Request) {
     prisma.member.findMany({ where: { status: "INACTIVE" }, include: { studyHours: true } }),
   ]);
 
-  const bytes = await buildStudyHoursReportWorkbook(activeMembers, inactiveMembers, term, start, end);
+  // Members who crossed during `term` are left out unless
+  // ?includeNew=1 — see lib/newMembers.ts.
+  const includeNew = includeNewFromUrl(url);
+  const bytes = await buildStudyHoursReportWorkbook(
+    includeNew ? activeMembers : excludeNewMembers(activeMembers, term),
+    includeNew ? inactiveMembers : excludeNewMembers(inactiveMembers, term),
+    term,
+    start,
+    end
+  );
   const file = new Uint8Array(bytes.length);
   file.set(bytes);
 

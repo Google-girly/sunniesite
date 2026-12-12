@@ -8,6 +8,8 @@ import { SearchFilter, matchesSearch } from "@/components/SearchFilter";
 import type { Member } from "@/app/generated/prisma/client";
 import { MEMBER_STATUSES, MEMBER_STATUS_LABELS, type MemberStatus } from "@/lib/roster";
 import { confirmDelete } from "@/lib/confirmDelete";
+import { isNewMember } from "@/lib/newMembers";
+import { NewMemberBadge } from "@/components/NewMembers";
 
 interface FormValues {
   name: string;
@@ -84,7 +86,10 @@ async function parseError(res: Response): Promise<string> {
   return data?.error ?? "Something went wrong. Please try again.";
 }
 
-export function RosterClient({ initialMembers }: { initialMembers: Member[] }) {
+// The Roster always lists everyone — new members (crossed in
+// `termLabel`) just get a badge here; it's the Chapter Standards pages
+// that leave them out (see lib/newMembers.ts).
+export function RosterClient({ initialMembers, termLabel }: { initialMembers: Member[]; termLabel: string }) {
   const [members, setMembers] = useState<Member[]>(sortByLineNumber(initialMembers));
   const [showAddForm, setShowAddForm] = useState(false);
   const [addForm, setAddForm] = useState<FormValues>(EMPTY_FORM);
@@ -460,6 +465,7 @@ export function RosterClient({ initialMembers }: { initialMembers: Member[] }) {
                   </td>
                   <td className="px-4 py-2.5 font-medium text-stone-900">
                     {member.name}
+                    {isNewMember(member.crossingTerm, termLabel) && <NewMemberBadge />}
                   </td>
                   <td className="px-4 py-2.5 text-stone-600">{member.nickname || "—"}</td>
                   <td className="px-4 py-2.5 text-stone-600">{member.role || "—"}</td>

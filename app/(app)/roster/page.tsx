@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePageAccess } from "@/lib/session";
 import { NotAuthorized } from "@/components/NotAuthorized";
 import { RosterClient } from "./RosterClient";
+import { currentTermLabel } from "@/lib/studyHours";
 import { moduleDescription } from "@/lib/modules";
 
 // Server component: reads straight from the database for the initial
@@ -24,7 +25,7 @@ export default async function RosterPage() {
       <p className="mt-1 text-sm text-stone-500">{moduleDescription("roster")}</p>
 
       <div className="mt-6">
-        <RosterClient initialMembers={members} />
+        <RosterClient initialMembers={members} termLabel={currentTermLabel()} />
       </div>
     </div>
   );

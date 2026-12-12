@@ -9,6 +9,7 @@ import { currentTermLabel } from "@/lib/studyHours";
 import { prisma } from "@/lib/prisma";
 import { getCurrentMember } from "@/lib/session";
 import { ownsModule } from "@/lib/permissions";
+import { includeNewFromUrl, isNewMember } from "@/lib/newMembers";
 
 // Builds the compiled "Official Standards Forms" packet — Sections B1,
 // B2, B3, B5, D4, D9, D10, D11. Sections C3/C4 and C6 export from
@@ -67,12 +68,18 @@ export async function GET(request: Request) {
     prisma.certificationRecord.findMany({ include: { member: true } }),
   ]);
 
+  // B1/B2/B3 only count members fully initiated before `term` began —
+  // anyone who crossed during it is left out unless ?includeNew=1 (B2
+  // goes by the mentee). See lib/newMembers.ts.
+  const includeNew = includeNewFromUrl(url);
+  const established = (m: { crossingTerm: string | null }) => includeNew || !isNewMember(m.crossingTerm, term);
+
   const bytes = await buildStandardsFormsWorkbook({
     term,
     year,
-    gpaRecords,
-    mentorships,
-    alphaOrderRecords,
+    gpaRecords: gpaRecords.filter((r) => established(r.member)),
+    mentorships: mentorships.filter((r) => established(r.mentee)),
+    alphaOrderRecords: alphaOrderRecords.filter((r) => established(r.member)),
     professionalDevelopmentEvents,
     probationRecords,
     meetingAttendanceRecords,
